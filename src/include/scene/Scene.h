@@ -52,6 +52,10 @@ public:
     /// Returns true if this scene exposes a Terrain tab in the sidebar.
     virtual bool HasTerrainTab() const { return false; }
 
+    /// Returns true if the sidebar should open on the Terrain tab when this
+    /// scene is first shown (only meaningful when HasTerrainTab() is true).
+    virtual bool OpenTerrainTabByDefault() const { return false; }
+
     /// Called by RendererUI to populate the Terrain sidebar tab content.
     /// Only invoked when HasTerrainTab() returns true.
     virtual void OnTerrainTabUI() {}
