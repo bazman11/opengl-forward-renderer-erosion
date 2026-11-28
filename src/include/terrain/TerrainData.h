@@ -253,6 +253,7 @@ struct TerrainVertex
     float     grassSuitability = 0.0f;
     float     treeSuitability  = 0.0f;
     float     rockSuitability  = 0.0f;
+    float     erosionDelta     = 0.0f; ///< depositionAmount - erosionAmount (+ raised, - lowered)
 };
 
 struct TerrainBounds

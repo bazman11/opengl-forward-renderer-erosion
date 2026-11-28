@@ -25,6 +25,7 @@ enum class TerrainDebugView : int
     GrassMask = 6,
     TreeMask = 7,
     RockMask = 8,
+    Erosion = 9,
 };
 
 /// Sprint 10 — T6: terrain renderer integration.

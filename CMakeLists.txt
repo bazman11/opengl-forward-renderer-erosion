@@ -101,4 +101,11 @@ if(NOT TARGET tinyddsloader)
 endif()
 
 add_subdirectory(src)
-add_subdirectory(test-app)
+
+# The demo application is only built when this project is the top-level build.
+# Other programs (e.g. the PRS erosion simulator) can pull the renderer in with
+# add_subdirectory()/FetchContent and link RendererLib without the demo scenes.
+option(FORWARD_RENDERER_BUILD_TEST_APP "Build the renderer demo application (TestApp)" ${PROJECT_IS_TOP_LEVEL})
+if(FORWARD_RENDERER_BUILD_TEST_APP)
+    add_subdirectory(test-app)
+endif()

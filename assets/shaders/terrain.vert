@@ -12,6 +12,7 @@ layout(location = 2) in vec2 a_UV;
 layout(location = 3) in vec4 a_Tangent;
 layout(location = 4) in vec4 a_TerrainData; // x=materialZone, y=mountainMask, z=grassSuitable, w=treeSuitable
 layout(location = 5) in float a_RockSuitability;
+layout(location = 6) in float a_ErosionDelta; // + deposition, - erosion (source height units)
 
 uniform mat4 u_Model;
 
@@ -22,6 +23,7 @@ out mat3 v_TBN;
 out float v_ViewDepth;
 out vec4 v_TerrainData;
 out float v_RockSuitability;
+out float v_ErosionDelta;
 
 void main()
 {
@@ -39,6 +41,7 @@ void main()
     v_UV          = a_UV;
     v_TerrainData = a_TerrainData;
     v_RockSuitability = a_RockSuitability;
+    v_ErosionDelta    = a_ErosionDelta;
 
     vec4 viewPos = view * vec4(v_WorldPos, 1.0);
     v_ViewDepth  = -viewPos.z;
