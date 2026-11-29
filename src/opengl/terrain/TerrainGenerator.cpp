@@ -1122,4 +1122,55 @@ TerrainHeightfield LoadHeightmapFromPNG(
     RebuildDerivedData(hf, classificationSettings);
     return hf;
 }
+
+// ─── BuildHeightfieldFromElevation ───────────────────────────────────────────
+
+TerrainHeightfield BuildHeightfieldFromElevation(
+    const ElevationGridDesc& desc,
+    const TerrainClassificationSettings& classificationSettings)
+{
+    if (desc.width < 2 || desc.height < 2 || desc.elevation == nullptr)
+    {
+        spdlog::error("[TerrainGenerator] BuildHeightfieldFromElevation: invalid grid {}x{}",
+                      desc.width, desc.height);
+        return {};
+    }
+
+    const float range = desc.referenceMax - desc.referenceMin;
+    const float invRange = std::abs(range) > 1e-12f ? 1.0f / range : 0.0f;
+
+    TerrainHeightfield hf;
+    hf.width  = desc.width;
+    hf.height = desc.height;
+    hf.settings.gridWidth   = desc.width;
+    hf.settings.gridHeight  = desc.height;
+    hf.settings.worldWidth  = desc.worldWidth;
+    hf.settings.worldHeight = desc.worldHeight;
+    hf.settings.heightScale = desc.heightScale;
+    hf.settings.useHeightmap = false;
+    hf.settings.erosionEnabled = false;
+    hf.settings.thermalErosionEnabled = false;
+    hf.samples.resize(static_cast<size_t>(desc.width) * desc.height);
+
+    for (size_t i = 0; i < hf.samples.size(); ++i)
+    {
+        TerrainSample& s = hf.samples[i];
+        const float h01 = (desc.elevation[i] - desc.referenceMin) * invRange;
+        s.normalizedHeight = h01;
+        s.height = h01 * desc.heightScale;
+        if (desc.elevationDelta)
+        {
+            const float d = desc.elevationDelta[i];
+            s.erosionAmount    = d < 0.0f ? -d : 0.0f;
+            s.depositionAmount = d > 0.0f ?  d : 0.0f;
+        }
+    }
+
+    UpdateHeightBounds(hf);
+    RebuildDerivedData(hf, classificationSettings);
+
+    spdlog::info("[TerrainGenerator] Built {}x{} heightfield from elevation grid (world {:.1f} x {:.1f}, Y {:.2f}..{:.2f})",
+                 hf.width, hf.height, desc.worldWidth, desc.worldHeight, hf.minHeight, hf.maxHeight);
+    return hf;
+}
 }

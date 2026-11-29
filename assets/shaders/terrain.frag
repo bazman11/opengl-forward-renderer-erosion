@@ -7,6 +7,7 @@ in mat3  v_TBN;
 in float v_ViewDepth;
 in vec4  v_TerrainData; // x=materialZone, y=mountainMask, z=grassSuitable, w=treeSuitable
 in float v_RockSuitability;
+in float v_ErosionDelta; // + deposition, - erosion (source height units)
 
 layout(std140) uniform Camera {
     mat4 view;
@@ -28,8 +29,15 @@ const int DEBUG_MOUNTAIN_MASK = 5;
 const int DEBUG_GRASS_MASK    = 6;
 const int DEBUG_TREE_MASK     = 7;
 const int DEBUG_ROCK_MASK     = 8;
+const int DEBUG_EROSION       = 9;
 
 uniform int u_DebugView = DEBUG_OFF;
+
+// Erosion / deposition overlay. u_ErosionOverlay = 0 disables it; otherwise it
+// is the blend strength of the diverging colour map over the terrain albedo.
+// |v_ErosionDelta| >= u_ErosionRange is shown at full colour.
+uniform float u_ErosionOverlay = 0.0;
+uniform float u_ErosionRange   = 1.0;
 
 uniform sampler2DArray u_CascadeShadowMaps;
 uniform mat4  u_CascadeViewProj[NUM_CASCADES];
@@ -326,6 +334,17 @@ vec3 TerrainPalette(float h01, float slope, vec3 worldPos, vec3 N, vec3 V)
           + colFiller  * wFiller) / wTotal;
 }
 
+// ─── Erosion colour map ──────────────────────────────────────────────────────
+// Red = terrain lowered (erosion), blue = terrain raised (deposition).
+// Returns the colour in rgb and the blend weight (0 = unchanged) in a.
+vec4 ErosionColor(float delta)
+{
+    float t = clamp(delta / max(u_ErosionRange, 1e-6), -1.0, 1.0);
+    vec3 eroded    = vec3(0.80, 0.08, 0.04);
+    vec3 deposited = vec3(0.05, 0.25, 0.85);
+    return vec4(t < 0.0 ? eroded : deposited, pow(abs(t), 0.6));
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 void main()
@@ -363,12 +382,23 @@ void main()
         FragColor = vec4(vec3(clamp(rockM, 0.0, 1.0)), 1.0);
         return;
     }
+    if (u_DebugView == DEBUG_EROSION)
+    {
+        vec4 e = ErosionColor(v_ErosionDelta);
+        FragColor = vec4(mix(vec3(0.92), e.rgb, e.a), 1.0);
+        return;
+    }
 
     vec3 N = nrm;
     vec3 V = normalize(cameraPos - v_WorldPos);
 
     // ── Material ──────────────────────────────────────────────────────────────
     vec3  albedo    = TerrainPalette(h01, slope, v_WorldPos, N, V);
+    if (u_ErosionOverlay > 0.0)
+    {
+        vec4 e = ErosionColor(v_ErosionDelta);
+        albedo = mix(albedo, e.rgb, clamp(e.a * u_ErosionOverlay, 0.0, 1.0));
+    }
     float roughness = TerrainRoughness(zoneF);
     float metallic  = TerrainMetallic(zoneF);
     float ao        = 1.0;

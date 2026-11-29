@@ -76,6 +76,7 @@ private:
     int m_prevVpW = -1, m_prevVpH = -1;
 
     UITab m_activeTab = UITab::Scene;
+    const Scene *m_lastSidebarScene = nullptr; ///< Scene shown in the previous sidebar frame
 
     // ── Draw helpers ──────────────────────────────────────────────────────────
     void DrawTopbar(int fbWidth,

@@ -428,6 +428,13 @@ void RendererUI::DrawSidebar(int fbH,
         // --- Pill-style tab bar ---
         // The Terrain tab is appended only when the active scene supports it.
         const bool hasTerrain = scene.HasTerrainTab();
+        if (&scene != m_lastSidebarScene) {
+            // First frame of a scene: scenes that are mainly about terrain may ask
+            // for the Terrain tab to be open instead of the generic Scene tab.
+            m_lastSidebarScene = &scene;
+            if (hasTerrain && scene.OpenTerrainTabByDefault())
+                m_activeTab = UITab::Terrain;
+        }
         if (!hasTerrain && m_activeTab == UITab::Terrain)
             m_activeTab = UITab::Scene;
         const int visibleTabCount = kTabCount + (hasTerrain ? 1 : 0);

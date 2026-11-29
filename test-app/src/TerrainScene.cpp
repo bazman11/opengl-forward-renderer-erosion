@@ -297,7 +297,8 @@ void TerrainScene::OnTerrainTabUI()
     {
         static const char* kViewNames[] = {
             "Off", "Heightmap", "Slope", "Normals",
-            "Material Zone", "Mountain Mask", "Grass Mask", "Tree Mask", "Rock Mask"
+            "Material Zone", "Mountain Mask", "Grass Mask", "Tree Mask", "Rock Mask",
+            "Erosion / Deposition"
         };
         int viewIdx = static_cast<int>(m_debugView);
         ImGui::SetNextItemWidth(-1);

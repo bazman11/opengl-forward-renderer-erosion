@@ -56,6 +56,13 @@ target_include_directories(${PROJECT_NAME} PUBLIC
     include
 )
 
+# Root of the renderer checkout (contains assets/ and config/). Shaders are
+# loaded at runtime from "assets/shaders/..." relative to the working
+# directory, so programs that embed the renderer copy that folder next to
+# their executable: $<TARGET_PROPERTY:RendererLib,RENDERER_ROOT_DIR>/assets
+get_filename_component(_renderer_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set_target_properties(${PROJECT_NAME} PROPERTIES RENDERER_ROOT_DIR "${_renderer_root}")
+
 find_package(OpenGL REQUIRED)
 
 add_library(imgui STATIC
