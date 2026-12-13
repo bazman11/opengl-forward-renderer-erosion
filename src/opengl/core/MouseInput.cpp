@@ -78,3 +78,15 @@ void MouseInput::SetCaptured(bool captured) {
         spdlog::info("[MouseInput] Cursor released");
     }
 }
+
+glm::vec2 MouseInput::GetCursorPosition() const {
+    double x = 0.0, y = 0.0;
+    glfwGetCursorPos(m_window, &x, &y);
+    return {static_cast<float>(x), static_cast<float>(y)};
+}
+
+glm::vec2 MouseInput::GetWindowSize() const {
+    int w = 0, h = 0;
+    glfwGetWindowSize(m_window, &w, &h);
+    return {static_cast<float>(w), static_cast<float>(h)};
+}

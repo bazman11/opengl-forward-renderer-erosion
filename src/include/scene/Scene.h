@@ -22,9 +22,7 @@ struct ReflectionProbe;
 /// OnUpdate for per-frame logic. Application::Run(Scene&) drives the loop.
 class Scene {
 public:
-    Scene()
-        : m_standardCameraController(m_camera) {
-    }
+    Scene();
 
     virtual ~Scene() = default;
 
@@ -63,6 +61,23 @@ public:
     /// Called by RendererUI to draw the sticky footer bar below the terrain tab
     /// scroll area (always visible — no scrolling needed to reach it).
     virtual void OnTerrainTabFooter() {}
+
+    /// Intersects a world-space ray with the scene's ground surface (e.g. terrain).
+    /// Used for middle-mouse orbit around the cursor and for placing the Street View figure.
+    /// Default: no surface (orbit falls back to the y = 0 plane).
+    virtual bool RaycastSurface(const glm::vec3 &origin, const glm::vec3 &dir, glm::vec3 &outHit) const {
+        (void)origin; (void)dir; (void)outHit;
+        return false;
+    }
+
+    /// Height of the ground surface at world (x, z). Used to keep the Street View camera on the ground.
+    virtual bool SampleSurfaceHeight(float x, float z, float &outY) const {
+        (void)x; (void)z; (void)outY;
+        return false;
+    }
+
+    /// True while the camera stands on the ground after the Street View figure was dropped.
+    [[nodiscard]] bool IsStreetViewActive() const { return m_streetView.active; }
 
 protected:
     /// Replaces the scene camera.
@@ -125,6 +140,21 @@ protected:
 
     void SetFirstPersonEyeHeight(float height) { m_standardCameraController.SetFirstPersonEyeHeight(height); }
 
+    // -- Street View ("pegman") camera placement --
+
+    /// Draws the Street View controls (ImGui): a figure the user drags from the panel and drops onto the
+    /// terrain, or clicks and then clicks a spot on the terrain. The camera then stands at that point at eye
+    /// height (SetFirstPersonEyeHeight), looking horizontally, and walks on the ground with WASD.
+    /// Call from OnTerrainTabUI (or any ImGui window). Needs RaycastSurface / SampleSurfaceHeight.
+    void DrawStreetViewControls(glm::vec3 &playerPos);
+
+    /// Puts the camera on the ground at `groundPoint` (Street View). Remembers the previous view so
+    /// ExitStreetView() can return to it.
+    void EnterStreetView(const glm::vec3 &groundPoint, glm::vec3 &playerPos);
+
+    /// Returns to the view saved by EnterStreetView().
+    void ExitStreetView();
+
 private:
     /// Called by Application each frame before rendering.
     /// Updates camera aspect ratio from the current framebuffer, then calls OnUpdate.
@@ -143,6 +173,22 @@ private:
     glm::vec4 m_clearColor = {0.08f, 0.09f, 0.12f, 1.0f};
     std::string m_sceneName = "Untitled Scene";
     mutable bool m_reportedInvalidLights = false;
+
+    struct StreetViewState {
+        bool active = false;        ///< camera stands on the ground
+        bool placing = false;       ///< "click on the terrain" mode after a click on the figure
+        bool dragging = false;      ///< figure is being dragged from the panel
+        glm::vec3 playerPosBackup{0.0f};
+        glm::vec3 savedPosition{0.0f};
+        float savedYaw = 0.0f;
+        float savedPitch = 0.0f;
+        float savedNear = 0.1f;
+        CameraMode savedMode = CameraMode::FreeFly;
+        glm::vec3 *playerPos = nullptr; ///< player position of the scene that drew the controls
+    } m_streetView;
+
+    /// Ray from the current mouse position (ImGui coordinates). False when the display size is unknown.
+    bool MouseRay(glm::vec3 &origin, glm::vec3 &dir) const;
 
     friend class Application;
     friend class RendererUI;

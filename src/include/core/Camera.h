@@ -167,6 +167,12 @@ public:
     //  Derived basis vectors (always up-to-date after any getter)
     // -----------------------------------------------------------------------
  
+    /// Builds a world-space ray through a point on the screen.
+    /// @param ndc     Normalized device coordinates in [-1, 1] (x right, y up).
+    /// @param origin  Ray origin (on the near plane).
+    /// @param dir     Normalized ray direction.
+    void ScreenPointToRay(glm::vec2 ndc, glm::vec3 &origin, glm::vec3 &dir) const;
+
     [[nodiscard]] glm::vec3 GetForward() const;
     [[nodiscard]] glm::vec3 GetRight()   const;
     [[nodiscard]] glm::vec3 GetUp()      const;

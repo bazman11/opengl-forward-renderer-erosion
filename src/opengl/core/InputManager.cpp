@@ -70,6 +70,14 @@ void InputManager::SetMouseCaptured(bool captured) {
     m_mouse->SetCaptured(captured);
 }
 
+glm::vec2 InputManager::GetCursorPosition() const {
+    return m_mouse->GetCursorPosition();
+}
+
+glm::vec2 InputManager::GetWindowSize() const {
+    return m_mouse->GetWindowSize();
+}
+
 bool InputManager::ShouldBlockKeyboard() const {
     ImGuiIO& io = ImGui::GetIO();
     return io.WantCaptureKeyboard;

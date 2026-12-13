@@ -2,6 +2,8 @@
 #include <GLFW/glfw3.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+
 CameraController::CameraController(Camera& camera)
     : m_camera(camera)
 {
@@ -99,6 +101,82 @@ StandardSceneCameraController::StandardSceneCameraController(Camera& camera)
 {
 }
 
+bool StandardSceneCameraController::CursorRay(const Camera& camera, const IInputProvider& input,
+                                              glm::vec3& origin, glm::vec3& dir) {
+    const glm::vec2 size = input.GetWindowSize();
+    if (size.x <= 0.0f || size.y <= 0.0f) return false;
+    const glm::vec2 cursor = input.GetCursorPosition();
+    const glm::vec2 ndc(2.0f * cursor.x / size.x - 1.0f, 1.0f - 2.0f * cursor.y / size.y);
+    camera.ScreenPointToRay(ndc, origin, dir);
+    return true;
+}
+
+void StandardSceneCameraController::UpdateCursorOrbit(IInputProvider& input) {
+    const bool mmbDown = input.IsMouseButtonDown(GLFW_MOUSE_BUTTON_MIDDLE);
+
+    if (!m_cursorOrbitActive) {
+        // Start only on a fresh press over the 3D view (InputManager blocks the press while ImGui owns the mouse).
+        if (!input.IsMouseButtonPressed(GLFW_MOUSE_BUTTON_MIDDLE)) return;
+
+        glm::vec3 origin, dir;
+        if (!CursorRay(m_camera, input, origin, dir)) {
+            origin = m_camera.GetPosition();
+            dir = m_camera.GetForward();
+        }
+
+        glm::vec3 pivot;
+        bool found = m_picker && m_picker(origin, dir, pivot);
+        if (!found && dir.y < -1e-4f) {
+            // Fallback: ground plane y = 0.
+            const float t = -origin.y / dir.y;
+            if (t > 0.0f) {
+                pivot = origin + dir * t;
+                found = true;
+            }
+        }
+        if (!found) {
+            const float distance = std::max(m_camera.GetOrbitRadius(), 10.0f);
+            pivot = origin + dir * distance;
+        }
+
+        // Orbiting moves the eye freely; FirstPerson/ThirdPerson would snap it back to the player each frame.
+        if (m_camera.GetMode() != CameraMode::FreeFly) {
+            const glm::vec3 eye = m_camera.GetPosition();
+            m_camera.SetMode(CameraMode::FreeFly);
+            m_camera.SetPosition(eye);
+        }
+
+        m_cursorOrbitPivot = pivot;
+        m_cursorOrbitActive = true;
+        m_capturedBeforeOrbit = input.IsMouseCaptured();
+        if (!m_capturedBeforeOrbit) input.SetMouseCaptured(true); // hide cursor, get raw deltas
+        spdlog::debug("[Camera] orbit pivot=({:.2f}, {:.2f}, {:.2f}) {}", pivot.x, pivot.y, pivot.z,
+                      found ? "" : "(no surface under cursor)");
+        return;
+    }
+
+    if (!mmbDown) {
+        m_cursorOrbitActive = false;
+        if (!m_capturedBeforeOrbit) input.SetMouseCaptured(false); // GLFW puts the cursor back where it was
+        return;
+    }
+
+    const float dx = input.GetMouseDeltaX();
+    const float dy = input.GetMouseDeltaY();
+    if (dx == 0.0f && dy == 0.0f) return;
+
+    // Express the eye in the camera basis relative to the pivot, rotate the camera, rebuild the eye from the
+    // new basis: the pivot keeps its place on screen and the camera turns around it (turntable orbit).
+    const glm::vec3 offset = m_camera.GetPosition() - m_cursorOrbitPivot;
+    const glm::vec3 f0 = m_camera.GetForward(), r0 = m_camera.GetRight(), u0 = m_camera.GetUp();
+    const float cf = glm::dot(offset, f0), cr = glm::dot(offset, r0), cu = glm::dot(offset, u0);
+
+    m_camera.Rotate(dx * m_orbitSensitivity, -dy * m_orbitSensitivity);
+
+    const glm::vec3 f1 = m_camera.GetForward(), r1 = m_camera.GetRight(), u1 = m_camera.GetUp();
+    m_camera.SetPosition(m_cursorOrbitPivot + f1 * cf + r1 * cr + u1 * cu);
+}
+
 void StandardSceneCameraController::Update(float deltaTime,
                                            IInputProvider& input,
                                            glm::vec3& playerPos,
@@ -109,6 +187,9 @@ void StandardSceneCameraController::Update(float deltaTime,
                                            float& cameraThirdPersonSpeed,
                                            float& cameraOrbitRadius,
                                            float& outLastEffectiveSpeed) {
+    // Middle mouse: orbit around the point under the cursor (takes over mouse look while held).
+    UpdateCursorOrbit(input);
+
     // TAB is a persistent toggle; RMB is temporary hold-to-look.
     const bool rmbDown = input.IsMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT);
 
@@ -121,7 +202,9 @@ void StandardSceneCameraController::Update(float deltaTime,
         }
     }
 
-    if (rmbDown && !m_rmbHoldActive) {
+    if (m_cursorOrbitActive) {
+        // RMB hold-to-look is ignored while orbiting (both would fight over cursor capture).
+    } else if (rmbDown && !m_rmbHoldActive) {
         m_rmbHoldActive = true;
         m_capturedBeforeRmbHold = input.IsMouseCaptured();
         if (!input.IsMouseCaptured()) {
@@ -150,7 +233,7 @@ void StandardSceneCameraController::Update(float deltaTime,
         spdlog::debug("[Camera] mode: ThirdPerson");
     }
 
-    if (input.IsMouseCaptured())
+    if (input.IsMouseCaptured() && !m_cursorOrbitActive)
         m_camera.Rotate(input.GetMouseDeltaX() * m_mouseSensitivity, -input.GetMouseDeltaY() * m_mouseSensitivity);
 
     float currentFreeFly = cameraFreeFlySpeed;
@@ -212,7 +295,12 @@ void StandardSceneCameraController::Update(float deltaTime,
         if (m_camera.GetMode() == CameraMode::FirstPerson) {
             outLastEffectiveSpeed = currentFirstPerson;
             playerPos += outMoveDirXZ * (currentFirstPerson * deltaTime);
-            playerPos.y += up * currentFirstPerson * deltaTime;
+            float groundY = 0.0f;
+            if (m_ground && m_ground(playerPos.x, playerPos.z, groundY)) {
+                playerPos.y = groundY; // walk on the terrain (Street View style)
+            } else {
+                playerPos.y += up * currentFirstPerson * deltaTime;
+            }
             m_camera.SetPosition(playerPos + glm::vec3(0.0f, m_firstPersonEyeHeight, 0.0f)); // ← add offset
         } else if (m_camera.GetMode() == CameraMode::ThirdPerson) {
             outLastEffectiveSpeed = currentThirdPerson;
@@ -223,7 +311,7 @@ void StandardSceneCameraController::Update(float deltaTime,
     }
 
     const bool moving   = fwd != 0.0f || right != 0.0f || up != 0.0f;
-    const bool rotating = input.IsMouseCaptured() && (input.GetMouseDeltaX() != 0.0f || input.GetMouseDeltaY() != 0.0f);
+    const bool rotating = input.IsMouseCaptured() && !m_cursorOrbitActive && (input.GetMouseDeltaX() != 0.0f || input.GetMouseDeltaY() != 0.0f);
     if (moving || rotating) {
         const glm::vec3 pos = m_camera.GetPosition();
         spdlog::debug("[Camera] pos=({:.2f}, {:.2f}, {:.2f})  yaw={:.1f}deg  pitch={:.1f}deg",
