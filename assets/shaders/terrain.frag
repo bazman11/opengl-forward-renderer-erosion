@@ -39,6 +39,15 @@ uniform int u_DebugView = DEBUG_OFF;
 uniform float u_ErosionOverlay = 0.0;
 uniform float u_ErosionRange   = 1.0;
 
+// Optional user texture on the terrain (bound through MaterialInstance as the albedo map; sRGB texture, so the
+// sample is already linear). u_TerrainTextureMix = 0 disables it.
+//   mode 0: drape one image over the whole terrain (v_UV, image row 0 = grid row z = 0)
+//   mode 1: repeat the image as tiles, u_TerrainTextureTiling world units per tile
+uniform sampler2D u_AlbedoMap;
+uniform float u_TerrainTextureMix    = 0.0;
+uniform int   u_TerrainTextureMode   = 0;
+uniform float u_TerrainTextureTiling = 16.0;
+
 uniform sampler2DArray u_CascadeShadowMaps;
 uniform mat4  u_CascadeViewProj[NUM_CASCADES];
 uniform float u_CascadeSplits[NUM_CASCADES];
@@ -394,6 +403,11 @@ void main()
 
     // ── Material ──────────────────────────────────────────────────────────────
     vec3  albedo    = TerrainPalette(h01, slope, v_WorldPos, N, V);
+    if (u_TerrainTextureMix > 0.0)
+    {
+        vec2 tuv = (u_TerrainTextureMode == 1) ? v_WorldPos.xz / max(u_TerrainTextureTiling, 1e-4) : v_UV;
+        albedo = mix(albedo, texture(u_AlbedoMap, tuv).rgb, clamp(u_TerrainTextureMix, 0.0, 1.0));
+    }
     if (u_ErosionOverlay > 0.0)
     {
         vec4 e = ErosionColor(v_ErosionDelta);
