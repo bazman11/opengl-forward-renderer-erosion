@@ -5,6 +5,7 @@
 #include "scene/ReflectionProbe.h"
 #include <GLFW/glfw3.h>
 #include <imgui.h>
+#include "ui/UIHitTest.h"
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -216,7 +217,7 @@ void Scene::DrawStreetViewControls(glm::vec3& playerPos) {
     if (m_streetView.dragging) {
         // Follow the cursor; green over terrain, red elsewhere.
         glm::vec3 origin, dir, hit;
-        const bool overPanel = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        const bool overPanel = UIHitTest::IsPointerOverUI(false); // ignore the figure itself (active item)
         const bool onTerrain = !overPanel && MouseRay(origin, dir) && RaycastSurface(origin, dir, hit);
         const ImVec2 m = ImGui::GetIO().MousePos;
         ImDrawList* fg = ImGui::GetForegroundDrawList();

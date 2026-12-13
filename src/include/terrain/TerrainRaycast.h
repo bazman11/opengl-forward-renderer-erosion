@@ -11,12 +11,12 @@
 /// so the terrain is centred on the origin.
 namespace TerrainRaycast
 {
-    /// Bilinearly interpolated terrain height at world (x, z).
+    /// Terrain height at world (x, z), interpolated on the same triangles as the rendered mesh.
     /// Returns false (and leaves outHeight untouched) when the point is outside the terrain.
     bool SampleHeight(const TerrainHeightfield &heightfield, float worldX, float worldZ, float &outHeight);
 
     /// Intersects a ray with the heightfield surface.
-    /// Marches the ray in sub-cell steps inside the terrain bounds and refines the first crossing by bisection.
+    /// Marches the ray in half-cell steps inside the terrain bounds and refines the first crossing by bisection.
     /// @param origin   Ray origin (world space).
     /// @param dir      Ray direction (need not be normalized).
     /// @param outHit   World-space hit point.

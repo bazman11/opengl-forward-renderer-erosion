@@ -10,6 +10,7 @@
 #include "core/Material.h"
 #include <imgui.h>
 #include <imgui_internal.h>
+#include "ui/UIHitTest.h"
 #include <cstdarg>
 #include <cmath>
 #include <cstdio>
@@ -544,7 +545,7 @@ void RendererUI::DrawViewport(int fbW, int fbH,
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kPanelPadding, kPanelPadding));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
 
-    if (ImGui::Begin("##VP_Overlay", nullptr, flags)) {
+    if (ImGui::Begin(UIHitTest::kViewportOverlayName, nullptr, flags)) {
         // ── Camera mode string — use the pre-built submission ─────────────────
         const char *modeStr = "FreeFly";
         if (frame.camera) {

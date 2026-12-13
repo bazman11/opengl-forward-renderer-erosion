@@ -42,6 +42,7 @@ add_library(${PROJECT_NAME} STATIC
         opengl/terrain/TerrainGenerator.cpp
         opengl/terrain/TerrainMeshBuilder.cpp
         opengl/terrain/TerrainRaycast.cpp
+        opengl/ui/UIHitTest.cpp
         opengl/terrain/TerrainVegetation.cpp
         opengl/core/Material.cpp
         opengl/assets/AssetImporter.cpp

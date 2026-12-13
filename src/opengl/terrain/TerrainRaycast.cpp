@@ -28,7 +28,12 @@ namespace TerrainRaycast
         const float h10 = hf.At(x0 + 1, z0).height;
         const float h01 = hf.At(x0, z0 + 1).height;
         const float h11 = hf.At(x0 + 1, z0 + 1).height;
-        outHeight = (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) + (h01 * (1.0f - tx) + h11 * tx) * tz;
+        // Same triangles as TerrainMeshBuilder (diagonal from (x+1, z) to (x, z+1)), so the height matches the
+        // rendered surface exactly and a camera at eye height never ends up below the mesh.
+        if (tx + tz <= 1.0f)
+            outHeight = h00 + (h10 - h00) * tx + (h01 - h00) * tz;
+        else
+            outHeight = h11 + (h01 - h11) * (1.0f - tx) + (h10 - h11) * (1.0f - tz);
         return true;
     }
 
