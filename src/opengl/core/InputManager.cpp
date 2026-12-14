@@ -16,6 +16,12 @@ InputManager::~InputManager() = default;
 void InputManager::Update() {
     m_keyboard->Update();
     m_mouse->Update();
+    for (int b = 0; b < kButtonCount; ++b) {
+        if (!m_mouse->IsButtonDown(b))
+            m_buttonOwnedByScene[b] = false;
+        else if (m_mouse->IsButtonPressed(b))
+            m_buttonOwnedByScene[b] = !ShouldBlockMouse();
+    }
 }
 
 bool InputManager::IsKeyDown(int keyCode) const {
@@ -32,7 +38,8 @@ bool InputManager::IsMouseButtonDown(int button) const {
     if (ShouldBlockMouse()) {
         // Allow RMB to pass through even if ImGui wants the mouse, 
         // so we can use it to trigger camera look.
-        if (button != GLFW_MOUSE_BUTTON_RIGHT) {
+        const bool owned = button >= 0 && button < kButtonCount && m_buttonOwnedByScene[button];
+        if (button != GLFW_MOUSE_BUTTON_RIGHT && !owned) {
             return false;
         }
     }

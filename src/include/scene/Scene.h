@@ -140,6 +140,10 @@ protected:
 
     void SetFirstPersonEyeHeight(float height) { m_standardCameraController.SetFirstPersonEyeHeight(height); }
 
+    /// Left-button dragging of the map (see StandardSceneCameraController::SetMapDragEnabled). Off by default.
+    void SetMapDragEnabled(bool enabled) { m_standardCameraController.SetMapDragEnabled(enabled); }
+    [[nodiscard]] bool IsMapDragActive() const { return m_standardCameraController.IsMapDragActive(); }
+
     // -- Street View ("pegman") camera placement --
 
     /// Draws the Street View controls (ImGui): a figure the user drags from the panel and drops onto the
