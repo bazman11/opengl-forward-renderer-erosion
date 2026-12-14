@@ -1,4 +1,5 @@
 #include "TerrainScene.h"
+#include "terrain/TerrainRaycast.h"
 
 #include "assets/AssetImporter.h"
 #include "core/Camera.h"
@@ -80,6 +81,7 @@ bool TerrainScene::Setup()
     cam.SetPosition({0.0f, 120.0f, 200.0f});
     cam.SetOrientation(-90.0f, -25.0f);
     SetCamera(cam);
+    SetFirstPersonEyeHeight(1.7f); // Street View figure stands a person tall
     m_cameraFreeFlySpeed = 40.0f;
 
     // ── Sky / clear ───────────────────────────────────────────────────────────
@@ -267,8 +269,35 @@ void TerrainScene::OnPostRender()
     m_vegetation.DrawAll();
 }
 
+bool TerrainScene::RaycastSurface(const glm::vec3& origin, const glm::vec3& dir, glm::vec3& outHit) const
+{
+    const glm::vec3 offset(0.0f, m_terrainVerticalOffset, 0.0f); // terrain mesh is translated by this
+    if (!TerrainRaycast::Raycast(m_heightfield, origin - offset, dir, outHit))
+        return false;
+    outHit += offset;
+    return true;
+}
+
+bool TerrainScene::SampleSurfaceHeight(float x, float z, float& outY) const
+{
+    if (!TerrainRaycast::SampleHeight(m_heightfield, x, z, outY))
+        return false;
+    outY += m_terrainVerticalOffset;
+    return true;
+}
+
 void TerrainScene::OnTerrainTabUI()
 {
+    // ── Camera (Street View figure, middle-mouse orbit) ──────────────────────
+    if (SectionHeader("Camera"))
+    {
+        DrawStreetViewControls(m_playerPos);
+        ImGui::PushStyleColor(ImGuiCol_Text, Pal::TextDim);
+        ImGui::TextWrapped("Middle mouse drag: orbit around the point under the cursor.");
+        ImGui::PopStyleColor();
+        ImGui::Spacing();
+    }
+
     // ── Stats ─────────────────────────────────────────────────────────────────
     if (SectionHeader("Stats"))
     {

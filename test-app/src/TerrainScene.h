@@ -39,6 +39,8 @@ public:
     void OnUpdate(float deltaTime, IInputProvider &input) override;
     void OnPostRender() override;
     bool HasTerrainTab() const override { return true; }
+    bool RaycastSurface(const glm::vec3 &origin, const glm::vec3 &dir, glm::vec3 &outHit) const override;
+    bool SampleSurfaceHeight(float x, float z, float &outY) const override;
     void OnTerrainTabUI() override;
     void OnTerrainTabFooter() override;
 

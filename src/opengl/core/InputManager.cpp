@@ -1,6 +1,7 @@
 #include "core/InputManager.h"
 #include "core/KeyboardInput.h"
 #include "core/MouseInput.h"
+#include "ui/UIHitTest.h"
 #include <imgui.h>
 #include <GLFW/glfw3.h>
 
@@ -70,6 +71,14 @@ void InputManager::SetMouseCaptured(bool captured) {
     m_mouse->SetCaptured(captured);
 }
 
+glm::vec2 InputManager::GetCursorPosition() const {
+    return m_mouse->GetCursorPosition();
+}
+
+glm::vec2 InputManager::GetWindowSize() const {
+    return m_mouse->GetWindowSize();
+}
+
 bool InputManager::ShouldBlockKeyboard() const {
     ImGuiIO& io = ImGui::GetIO();
     return io.WantCaptureKeyboard;
@@ -82,5 +91,7 @@ bool InputManager::ShouldBlockMouse() const {
     if (m_mouse->IsCaptured()) return false;
 
     ImGuiIO& io = ImGui::GetIO();
-    return io.WantCaptureMouse;
+    // WantCaptureMouse is also true over the transparent viewport overlay (the whole 3D view); block only when
+    // the cursor is really over a panel or widget, so middle-mouse orbit, scroll zoom and terrain clicks work.
+    return io.WantCaptureMouse && UIHitTest::IsPointerOverUI();
 }

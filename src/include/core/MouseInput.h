@@ -1,5 +1,7 @@
 #pragma once
 
+#include <glm/glm.hpp>
+
 struct GLFWwindow;
 
 /// Polling wrapper for mouse cursor movement.
@@ -56,6 +58,12 @@ public:
 
     /// Returns true only on the single frame the button transitioned from up to down.
     [[nodiscard]] bool IsButtonPressed(int glfwButton) const;
+
+    /// Current cursor position in window coordinates (pixels, origin top-left).
+    [[nodiscard]] glm::vec2 GetCursorPosition() const;
+
+    /// Current window size in window coordinates (pixels).
+    [[nodiscard]] glm::vec2 GetWindowSize() const;
 
     /// Called internally by the GLFW scroll callback.
     void OnScroll(float yoffset);

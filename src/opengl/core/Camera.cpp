@@ -230,6 +230,18 @@ void Camera::SetOrbitRadius(float radius) {
 //  Derived basis vectors
 // ---------------------------------------------------------------------------
 
+void Camera::ScreenPointToRay(glm::vec2 ndc, glm::vec3& origin, glm::vec3& dir) const {
+    const glm::mat4 invViewProj = glm::inverse(GetViewProjection());
+    glm::vec4 nearPoint = invViewProj * glm::vec4(ndc.x, ndc.y, -1.0f, 1.0f);
+    glm::vec4 farPoint  = invViewProj * glm::vec4(ndc.x, ndc.y,  1.0f, 1.0f);
+    nearPoint /= nearPoint.w;
+    farPoint  /= farPoint.w;
+    origin = glm::vec3(nearPoint);
+    const glm::vec3 d = glm::vec3(farPoint) - origin;
+    const float len = glm::length(d);
+    dir = len > 0.0f ? d / len : GetForward();
+}
+
 glm::vec3 Camera::GetForward() const {
     RebuildBasis();
     return m_forward;

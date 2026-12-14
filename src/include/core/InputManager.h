@@ -28,6 +28,8 @@ public:
     float GetMouseScrollDeltaY() const override;
     bool IsMouseCaptured() const override;
     void SetMouseCaptured(bool captured) override;
+    glm::vec2 GetCursorPosition() const override;
+    glm::vec2 GetWindowSize() const override;
 
     bool ShouldBlockKeyboard() const override;
     bool ShouldBlockMouse() const override;
