@@ -21,6 +21,11 @@ namespace
 {
     constexpr const char* kLayerNames[TerrainSurfaceLayers::Count] = {"grass", "soil", "gravel", "rock", "sediment"};
 
+    /// Average colour (0-1, sRGB) photos are graded to. The photos come from different places and light; without a
+    /// common grade the grass looks dead and the soil almost black next to the other layers.
+    constexpr float kPhotoMean[TerrainSurfaceLayers::Count][3] = {
+        {0.31f, 0.37f, 0.16f}, {0.36f, 0.28f, 0.20f}, {0.44f, 0.41f, 0.37f}, {0.50f, 0.47f, 0.43f}, {0.60f, 0.53f, 0.42f}};
+
     struct LayerPixels
     {
         std::vector<unsigned char> albedo; // RGBA: colour + height
@@ -69,8 +74,9 @@ namespace
         return true;
     }
 
-    bool LoadPhotoLayer(const std::string& directory, const std::string& name, int size, LayerPixels& out)
+    bool LoadPhotoLayer(const std::string& directory, int layer, int size, LayerPixels& out)
     {
+        const std::string name = kLayerNames[layer];
         const std::filesystem::path base(directory);
         std::vector<unsigned char> diff, normal, rough, disp;
         if (!LoadImage(base / (name + "_diff.jpg"), size, 3, diff))
@@ -90,11 +96,20 @@ namespace
         const size_t pixels = static_cast<size_t>(size) * size;
         out.albedo.resize(pixels * 4);
         out.detail.resize(pixels * 4);
+        float gain[3];
+        for (int c = 0; c < 3; ++c)
+        {
+            double sum = 0.0;
+            for (size_t i = 0; i < pixels; ++i)
+                sum += diff[i * 3 + c];
+            const double mean = std::max(sum / (255.0 * static_cast<double>(pixels)), 0.02);
+            gain[c] = std::clamp(kPhotoMean[layer][c] / static_cast<float>(mean), 0.4f, 2.5f);
+        }
         for (size_t i = 0; i < pixels; ++i)
         {
             const float height = hasDisp ? static_cast<float>(disp[i] - lo) / static_cast<float>(hi - lo) : 0.5f;
             for (int c = 0; c < 3; ++c)
-                out.albedo[i * 4 + c] = diff[i * 3 + c];
+                out.albedo[i * 4 + c] = ToByte(static_cast<float>(diff[i * 3 + c]) / 255.0f * gain[c]);
             out.albedo[i * 4 + 3] = ToByte(height);
             out.detail[i * 4 + 0] = hasNormal ? normal[i * 3 + 0] : 128;
             out.detail[i * 4 + 1] = hasNormal ? normal[i * 3 + 1] : 128;
@@ -308,7 +323,7 @@ bool TerrainSurfaceLayers::Load(const std::string& directory, int size)
     std::vector<std::thread> workers;
     for (int i = 0; i < Count; ++i)
     {
-        if (LoadPhotoLayer(directory, kLayerNames[i], size, layers[static_cast<size_t>(i)]))
+        if (LoadPhotoLayer(directory, i, size, layers[static_cast<size_t>(i)]))
             ++m_photoLayers;
         else
             workers.emplace_back([i, size, &layers] { GenerateLayer(i, size, layers[static_cast<size_t>(i)]); });

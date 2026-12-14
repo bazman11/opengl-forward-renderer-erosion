@@ -373,6 +373,8 @@ struct LayerSample { vec4 albedo; vec4 detail; };
 LayerSample SamplePlane(int layer, vec2 p, float footprint, float tile, float blend)
 {
     float layerF = float(layer);
+    if (layer == LAYER_ROCK)
+        tile *= 2.3; // rock has large features; a bigger tile repeats less visibly
     float lod = log2(max(footprint / tile * float(textureSize(u_LayerAlbedo, 0).x), 1.0));
     LayerSample s;
     if (blend < 0.99)
@@ -556,6 +558,10 @@ void main()
     if (u_RealisticMaterials != 0)
     {
         N         = ground.normal;
+        // Bumps facing away from the camera would turn black (Fresnel leaves no diffuse light at grazing angles).
+        float facing = dot(N, V);
+        if (facing < 0.25)
+            N = normalize(N + V * (0.25 - facing));
         roughness = clamp(ground.roughness, 0.35, 1.0);
         metallic  = 0.0;
         ao        = ground.ao;
