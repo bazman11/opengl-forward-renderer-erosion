@@ -75,6 +75,11 @@ public:
     [[nodiscard]] bool IsCursorOrbitActive() const { return m_cursorOrbitActive; }
     [[nodiscard]] glm::vec3 GetCursorOrbitPivot() const { return m_cursorOrbitPivot; }
 
+    /// Enables dragging with the left mouse button (off by default). FreeFly: the ground point under the cursor is
+    /// grabbed and the camera slides horizontally with it, like a web map. FirstPerson: the view turns instead.
+    void SetMapDragEnabled(bool enabled) { m_mapDragEnabled = enabled; }
+    [[nodiscard]] bool IsMapDragActive() const { return m_mapDragActive; }
+
     /// Builds a world-space ray through the cursor. Returns false when the window size is unknown.
     static bool CursorRay(const Camera &camera, const IInputProvider &input, glm::vec3 &origin, glm::vec3 &dir);
 
@@ -100,6 +105,14 @@ private:
     // Middle-mouse orbit around the point under the cursor.
     void UpdateCursorOrbit(IInputProvider &input);
     SurfacePicker m_picker;
+
+    // Left-button map drag.
+    void UpdateMapDrag(IInputProvider &input);
+    bool m_mapDragEnabled = false;
+    bool m_mapDragActive = false;
+    glm::vec3 m_mapDragAnchor{0.0f};   // grabbed ground point
+    float m_mapDragDistance = 1.0f;    // eye to anchor when the drag started
+    glm::vec2 m_mapDragCursor{0.0f};   // cursor position in the previous frame
     GroundSampler m_ground;
     float m_orbitSensitivity = 0.25f;
     bool m_cursorOrbitActive = false;

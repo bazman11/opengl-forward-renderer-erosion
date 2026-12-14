@@ -19,6 +19,7 @@ layout(std140) uniform Camera {
 
 #include "light_block.glsl"
 #include "pbr_helpers.glsl"
+#include "terrain_layers.glsl"
 
 const int DEBUG_OFF           = 0;
 const int DEBUG_HEIGHTMAP     = 1;
@@ -47,6 +48,14 @@ uniform sampler2D u_AlbedoMap;
 uniform float u_TerrainTextureMix    = 0.0;
 uniform int   u_TerrainTextureMode   = 0;
 uniform float u_TerrainTextureTiling = 16.0;
+
+// Realistic ground: layered materials (TerrainSurfaceLayers) instead of the colour palette.
+uniform int   u_RealisticMaterials = 0;
+uniform sampler2DArray u_LayerAlbedo; // rgb = colour, a = height
+uniform sampler2DArray u_LayerDetail; // rg = normal, b = roughness, a = ao
+uniform float u_LayerTileMeters = 3.0; // size of one texture tile right in front of the camera
+uniform int   u_ShowLowering    = 1;   // overlay: mark lowered ground in red
+uniform int   u_ShowDeposition  = 1;   // overlay: also mark raised ground in blue
 
 uniform sampler2DArray u_CascadeShadowMaps;
 uniform mat4  u_CascadeViewProj[NUM_CASCADES];
@@ -354,6 +363,119 @@ vec4 ErosionColor(float delta)
     return vec4(t < 0.0 ? eroded : deposited, pow(abs(t), 0.6));
 }
 
+// ─── Layered ground materials ────────────────────────────────────────────────
+
+struct LayerSample { vec4 albedo; vec4 detail; };
+
+// One projection plane. The tile grows with the distance, so the ground shows recognisable material both from a
+// person's eye height and from a kilometre above; `blend` fades to the next tile size (second fetch only then).
+// The mip level is explicit: cheaper than textureGrad and valid inside non-uniform branches.
+LayerSample SamplePlane(int layer, vec2 p, float footprint, float tile, float blend)
+{
+    float layerF = float(layer);
+    if (layer == LAYER_ROCK)
+        tile *= 2.3; // rock has large features; a bigger tile repeats less visibly
+    float lod = log2(max(footprint / tile * float(textureSize(u_LayerAlbedo, 0).x), 1.0));
+    LayerSample s;
+    if (blend < 0.99)
+    {
+        vec3 uv = vec3(p / tile, layerF);
+        s.albedo = textureLod(u_LayerAlbedo, uv, lod);
+        s.detail = textureLod(u_LayerDetail, uv, lod);
+    }
+    if (blend > 0.01)
+    {
+        vec3 uv = vec3(p / (tile * 2.0) + 0.37, layerF);
+        lod = max(lod - 1.0, 0.0);
+        vec4 albedo = textureLod(u_LayerAlbedo, uv, lod);
+        vec4 detail = textureLod(u_LayerDetail, uv, lod);
+        float k = blend < 0.99 ? blend : 1.0;
+        s.albedo = k < 1.0 ? mix(s.albedo, albedo, k) : albedo;
+        s.detail = k < 1.0 ? mix(s.detail, detail, k) : detail;
+    }
+    // Image rows run along +v, the green channel points against it.
+    s.detail.xy = (s.detail.xy * 2.0 - 1.0) * vec2(1.0, -1.0);
+    return s;
+}
+
+struct Ground { vec3 albedo; vec3 normal; float roughness; float ao; };
+
+// Adds one layer. Weighting by the texture height lets stones stick out of the soil instead of fading into it.
+void AddLayer(int layer, float w, vec3 p, vec3 tri, float footprint, float tile, float blend,
+              inout vec4 albedo, inout vec2 surface, inout vec3 bump)
+{
+    if (w < 0.02) return;
+    vec4 a = vec4(0.0);
+    vec2 s = vec2(0.0);
+    vec3 b = vec3(0.0);
+    if (tri.y > 0.0)
+    {
+        LayerSample l = SamplePlane(layer, p.xz, footprint, tile, blend);
+        a += l.albedo * tri.y; s += l.detail.zw * tri.y; b += vec3(l.detail.x, 0.0, l.detail.y) * tri.y;
+    }
+    if (tri.x > 0.0)
+    {
+        LayerSample l = SamplePlane(layer, p.zy, footprint, tile, blend);
+        a += l.albedo * tri.x; s += l.detail.zw * tri.x; b += vec3(0.0, l.detail.y, l.detail.x) * tri.x;
+    }
+    if (tri.z > 0.0)
+    {
+        LayerSample l = SamplePlane(layer, p.xy, footprint, tile, blend);
+        a += l.albedo * tri.z; s += l.detail.zw * tri.z; b += vec3(l.detail.x, l.detail.y, 0.0) * tri.z;
+    }
+    float k = w * w * exp2(6.0 * a.a);
+    albedo += vec4(a.rgb, 1.0) * k;
+    surface += s * k;
+    bump += b * k;
+}
+
+Ground LayeredGround(vec3 worldPos, vec3 N, float deltaMeters)
+{
+    vec2  xzMeters = worldPos.xz / u_UnitsPerMeter;
+    float tanSlope = length(N.xz) / max(N.y, 0.05) / u_VerticalExaggeration;
+    float w[5];
+    LayerWeights(tanSlope, deltaMeters, xzMeters, w);
+
+    // Pixel size on the ground, halfway between the short and the long axis (sharper than plain isotropic mips).
+    vec3  dpx = dFdx(worldPos), dpy = dFdy(worldPos);
+    float lx = length(dpx), ly = length(dpy);
+    float footprint = sqrt(min(lx, ly) * max(lx, ly));
+    float dist = length(cameraPos - worldPos);
+    float minTile = u_LayerTileMeters * u_UnitsPerMeter;
+    float level = log2(max(dist * 0.075, minTile) / minTile);
+    float octave = floor(level);
+    float blend = smoothstep(0.35, 0.65, level - octave);
+    float tile = minTile * exp2(octave);
+
+    // Steep rock and gravel are textured from the side as well, otherwise the texture smears down the cliff.
+    const vec3 FLAT = vec3(0.0, 1.0, 0.0);
+    vec3 tri = abs(N);
+    tri = max(tri * tri * tri - 0.12, 0.0);
+    tri /= max(tri.x + tri.y + tri.z, 1e-4);
+
+    vec4 albedo = vec4(0.0);
+    vec2 surface = vec2(0.0);
+    vec3 bump = vec3(0.0);
+    AddLayer(LAYER_GRASS,    w[0], worldPos, FLAT, footprint, tile, blend, albedo, surface, bump);
+    AddLayer(LAYER_SOIL,     w[1], worldPos, FLAT, footprint, tile, blend, albedo, surface, bump);
+    AddLayer(LAYER_GRAVEL,   w[2], worldPos, tri,  footprint, tile, blend, albedo, surface, bump);
+    AddLayer(LAYER_ROCK,     w[3], worldPos, tri,  footprint, tile, blend, albedo, surface, bump);
+    AddLayer(LAYER_SEDIMENT, w[4], worldPos, FLAT, footprint, tile, blend, albedo, surface, bump);
+    float norm = 1.0 / max(albedo.a, 1e-5);
+
+    Ground g;
+    g.albedo = albedo.rgb * norm;
+    g.roughness = surface.x * norm;
+    g.ao = surface.y * norm;
+    g.normal = normalize(N + bump * norm);
+
+    // Large-scale tone variation breaks up whatever repetition is left.
+    float macro = layerNoise(xzMeters * 0.0035) * 0.6 + layerNoise(xzMeters * 0.03) * 0.4;
+    g.albedo *= mix(0.78, 1.22, macro);
+    g.albedo *= mix(vec3(1.0), vec3(1.22, 1.06, 0.72), w[0] * smoothstep(0.45, 0.75, macro) * 0.6);
+    return g;
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 void main()
@@ -402,7 +524,15 @@ void main()
     vec3 V = normalize(cameraPos - v_WorldPos);
 
     // ── Material ──────────────────────────────────────────────────────────────
-    vec3  albedo    = TerrainPalette(h01, slope, v_WorldPos, N, V);
+    Ground ground = Ground(vec3(0.0), N, 1.0, 1.0);
+    vec3  albedo;
+    if (u_RealisticMaterials != 0)
+    {
+        ground = LayeredGround(v_WorldPos, N, v_ErosionDelta);
+        albedo = ground.albedo;
+    }
+    else
+        albedo = TerrainPalette(h01, slope, v_WorldPos, N, V);
     if (u_TerrainTextureMix > 0.0)
     {
         vec2 tuv = (u_TerrainTextureMode == 1) ? v_WorldPos.xz / max(u_TerrainTextureTiling, 1e-4) : v_UV;
@@ -411,11 +541,31 @@ void main()
     if (u_ErosionOverlay > 0.0)
     {
         vec4 e = ErosionColor(v_ErosionDelta);
-        albedo = mix(albedo, e.rgb, clamp(e.a * u_ErosionOverlay, 0.0, 1.0));
+        // Realistic view: leave millimetre changes on intact grass unmarked, so red means visibly eroded ground.
+        if (u_RealisticMaterials != 0)
+            e.a = smoothstep(0.08, 0.55, abs(v_ErosionDelta) / max(u_ErosionRange, 1e-6));
+        if ((v_ErosionDelta > 0.0 ? u_ShowDeposition : u_ShowLowering) == 0)
+            e.a = 0.0;
+        // On textured ground the colour tints the material, so the exposed rock stays recognisable.
+        vec3 tint = u_RealisticMaterials != 0
+                  ? e.rgb * (0.10 + 1.7 * dot(albedo, vec3(0.2126, 0.7152, 0.0722)))
+                  : e.rgb;
+        albedo = mix(albedo, tint, clamp(e.a * u_ErosionOverlay, 0.0, 1.0));
     }
     float roughness = TerrainRoughness(zoneF);
     float metallic  = TerrainMetallic(zoneF);
     float ao        = 1.0;
+    if (u_RealisticMaterials != 0)
+    {
+        N         = ground.normal;
+        // Bumps facing away from the camera would turn black (Fresnel leaves no diffuse light at grazing angles).
+        float facing = dot(N, V);
+        if (facing < 0.25)
+            N = normalize(N + V * (0.25 - facing));
+        roughness = clamp(ground.roughness, 0.35, 1.0);
+        metallic  = 0.0;
+        ao        = ground.ao;
+    }
 
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
@@ -450,7 +600,7 @@ void main()
     vec3 ambient = (u_HasIBL && (u_HasIrradianceMap || (u_HasPrefilteredMap && u_HasBRDFLUT)))
                  ? (iblDiffuse + iblSpecular)
                  : sceneAmbient;
-    vec3 ambientFloor = kD_dir * albedo * vec3(max(u_AmbientFloorStrength, 0.0));
+    vec3 ambientFloor = kD_dir * albedo * vec3(max(u_AmbientFloorStrength, 0.0)) * ao;
     ambient = max(ambient, ambientFloor);
 
     // ── Direct lights ─────────────────────────────────────────────────────────
@@ -463,7 +613,7 @@ void main()
         Lo += CalculatePBRLight(N, V, L, radiance, albedo, F0, roughness, metallic);
         if (u_ReceiveShadow != 0)
         {
-            float shadow = CalculateShadow(v_WorldPos, N, L, v_ViewDepth);
+            float shadow = CalculateShadow(v_WorldPos, nrm, L, v_ViewDepth);
             Lo *= (1.0 - min(shadow, clamp(u_MaxShadowOcclusion, 0.0, 1.0)));
         }
     }

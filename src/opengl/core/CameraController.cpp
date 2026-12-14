@@ -3,6 +3,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cmath>
 
 CameraController::CameraController(Camera& camera)
     : m_camera(camera)
@@ -177,6 +178,61 @@ void StandardSceneCameraController::UpdateCursorOrbit(IInputProvider& input) {
     m_camera.SetPosition(m_cursorOrbitPivot + f1 * cf + r1 * cr + u1 * cu);
 }
 
+void StandardSceneCameraController::UpdateMapDrag(IInputProvider& input) {
+    // Mouse look and middle-mouse orbit own the (captured) cursor.
+    if (!m_mapDragEnabled || m_cursorOrbitActive || input.IsMouseCaptured() ||
+        m_camera.GetMode() == CameraMode::ThirdPerson || !input.IsMouseButtonDown(GLFW_MOUSE_BUTTON_LEFT)) {
+        m_mapDragActive = false;
+        return;
+    }
+    const glm::vec2 cursor = input.GetCursorPosition();
+    const float windowHeight = input.GetWindowSize().y;
+    glm::vec3 origin, dir;
+    if (!CursorRay(m_camera, input, origin, dir)) return;
+
+    if (!m_mapDragActive) {
+        if (!input.IsMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT)) return;
+        if (m_camera.GetMode() == CameraMode::FreeFly && !(m_picker && m_picker(origin, dir, m_mapDragAnchor))) {
+            if (dir.y > -0.02f || origin.y <= 0.0f) return; // sky
+            m_mapDragAnchor = origin - dir * (origin.y / dir.y); // next to the terrain: plane y = 0
+        }
+        m_mapDragDistance = std::max(glm::length(m_mapDragAnchor - origin), 1e-3f);
+        m_mapDragCursor = cursor;
+        m_mapDragActive = true;
+        return;
+    }
+
+    const glm::vec2 delta = cursor - m_mapDragCursor;
+    m_mapDragCursor = cursor;
+    if (delta.x == 0.0f && delta.y == 0.0f) return;
+
+    if (m_camera.GetMode() == CameraMode::FirstPerson) {
+        const float degreesPerPixel = m_camera.GetFOV() / windowHeight;
+        m_camera.Rotate(-delta.x * degreesPerPixel, delta.y * degreesPerPixel);
+        return;
+    }
+
+    // Keep the grabbed point under the cursor: intersect the cursor ray with the horizontal plane through it.
+    const glm::vec3 eye = m_camera.GetPosition();
+    glm::vec3 move;
+    bool regrab = false;
+    const float t = std::abs(dir.y) > 0.12f ? (m_mapDragAnchor.y - origin.y) / dir.y : -1.0f;
+    if (t > 0.0f && t < 4.0f * m_mapDragDistance) {
+        move = m_mapDragAnchor - (origin + dir * t);
+    } else {
+        // Near the horizon that plane runs away to infinity; move by the size of a pixel at the grabbed distance.
+        const float perPixel = 2.0f * m_mapDragDistance * std::tan(glm::radians(m_camera.GetFOV()) * 0.5f) / windowHeight;
+        const glm::vec3 right = m_camera.GetRight();
+        const glm::vec3 forward = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), right));
+        move = (forward * delta.y * 4.0f - right * delta.x) * perPixel;
+        regrab = true;
+    }
+    move.y = 0.0f;
+    m_camera.SetPosition(eye + move);
+    if (regrab && CursorRay(m_camera, input, origin, dir)) // the next exact step must not jump back to the old point
+        m_mapDragAnchor = origin + dir * m_mapDragDistance;
+}
+
 void StandardSceneCameraController::Update(float deltaTime,
                                            IInputProvider& input,
                                            glm::vec3& playerPos,
@@ -189,6 +245,8 @@ void StandardSceneCameraController::Update(float deltaTime,
                                            float& outLastEffectiveSpeed) {
     // Middle mouse: orbit around the point under the cursor (takes over mouse look while held).
     UpdateCursorOrbit(input);
+    // Left mouse: drag the map (FreeFly) or turn the view (FirstPerson).
+    UpdateMapDrag(input);
 
     // TAB is a persistent toggle; RMB is temporary hold-to-look.
     const bool rmbDown = input.IsMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT);

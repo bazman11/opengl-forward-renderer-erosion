@@ -3,6 +3,7 @@
 #include "scene/ReflectionProbe.h"
 #include "core/ShaderProgram.h"
 #include "core/Texture2D.h"
+#include "terrain/TerrainSurfaceLayers.h"
 #include <glad/glad.h>
 #include <spdlog/spdlog.h>
 #include <utility>
@@ -128,6 +129,9 @@ void ApplyPbrFallbackUniformDefaults(const ShaderProgram& shader)
     SetOptionalIntUniform(programId, EnvironmentTextureSlot::Prefiltered, EnvironmentTextureUnit::Prefiltered);
     SetOptionalIntUniform(programId, EnvironmentTextureSlot::BrdfLut, EnvironmentTextureUnit::BrdfLut);
     SetOptionalIntUniform(programId, "u_HasSourceEnvironmentMap", 0);
+    // terrain.frag: array samplers must never share a unit with a sampler2D, even when unused.
+    SetOptionalIntUniform(programId, "u_LayerAlbedo", TerrainSurfaceLayers::kAlbedoUnit);
+    SetOptionalIntUniform(programId, "u_LayerDetail", TerrainSurfaceLayers::kDetailUnit);
     SetOptionalIntUniform(programId, "u_HasIrradianceMap", 0);
     SetOptionalIntUniform(programId, "u_HasPrefilteredMap", 0);
     SetOptionalIntUniform(programId, "u_HasBRDFLUT", 0);

@@ -123,6 +123,17 @@ void Scene::UpdateStandardCameraAndPlayer(float deltaTime, IInputProvider& input
                                       m_cameraOrbitRadius,
                                       m_lastEffectiveSpeed);
 
+    // Dragging keeps the camera at its height; lift it over mountains instead of sliding into them.
+    if (m_standardCameraController.IsMapDragActive() && m_camera.GetMode() == CameraMode::FreeFly) {
+        glm::vec3 pos = m_camera.GetPosition();
+        float ground = 0.0f;
+        const float clearance = std::max(m_standardCameraController.GetFirstPersonEyeHeight(), 2.0f * m_camera.GetNear());
+        if (SampleSurfaceHeight(pos.x, pos.z, ground) && pos.y < ground + clearance) {
+            pos.y = ground + clearance;
+            m_camera.SetPosition(pos);
+        }
+    }
+
     // Leaving FirstPerson (F1/F3 or middle-mouse orbit) ends Street View.
     if (m_streetView.active && m_camera.GetMode() != CameraMode::FirstPerson) {
         m_streetView.active = false;

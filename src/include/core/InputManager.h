@@ -41,4 +41,9 @@ public:
 private:
     std::unique_ptr<KeyboardInput> m_keyboard;
     std::unique_ptr<MouseInput> m_mouse;
+
+    /// Buttons pressed over the 3D view. They stay "down" for the scene until released, so a drag that starts on
+    /// the terrain is not cut off when the cursor passes over a panel.
+    static constexpr int kButtonCount = 8;
+    bool m_buttonOwnedByScene[kButtonCount] = {};
 };
